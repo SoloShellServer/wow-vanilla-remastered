@@ -1,0 +1,1473 @@
+--- comfyatmosphere/src/bodymask.cpp
++++ cmproxy/comfy/bodymask.cpp
+@@ -1,3 +1,5 @@
++// Modified 2026-10-19 for cmproxy.dll (WoW Vanilla Remastered, SoloShell): the CMPROXY_HOST parts share the stencil
++// with the proxy (its kinds of light in bits 0-1). See comfy_bridge.cpp.
+ // bodymask: which pixels on screen show a player or a creature, for the sun shadows (2026-10-01).
+ //
+ // The sun shadows treat a body and the ground beside it differently: a body takes its own shade from the
+@@ -197,7 +199,13 @@
+             return;   // the sky: the mark begins with the first depth-writing draw
+         for (int i = 0; i < kStateCount; ++i)
+             d->GetRenderState(dev, kStates[i], &g_saved[i]);
++#ifdef CMPROXY_HOST
++        // In cmproxy.dll the stencil is on because the proxy marks the kinds of light in bits 0-1 (the client never
++        // uses it): the mark goes into bits 2-7 beside them, and the proxy writes both at once (ClassMark).
++        if (false)
++#else
+         if (g_saved[0])
++#endif
+         {
+             if (g_clientStencilFrames++ == 0)
+                 Log("bodymask: the client has the stencil on in the world; no body mask in such a frame");
+@@ -311,13 +319,36 @@
+     // Called by the grass draw, after BodyMarkDraw set the mark for it: the grass bit in place of what that set.
+     if (!g_started || g_skipFrame || !g_writeMask)
+         return;
++#ifdef CMPROXY_HOST
++    // the proxy's kind of light in bits 0-1 stays (grass is its own kind there)
++    DWORD now = 0;
++    dev->lpVtbl->GetRenderState(dev, D3DRS_STENCILREF, &now);
++    dev->lpVtbl->SetRenderState(dev, D3DRS_STENCILREF, kGrassBit | (now & 0x03));
++    g_ref = kGrassBit;
++#else
+     if (g_ref != kGrassBit)
+     {
+         dev->lpVtbl->SetRenderState(dev, D3DRS_STENCILREF, kGrassBit);
+         g_ref = kGrassBit;
+     }
++#endif
+     g_anyModel = true;   // so the mask is built
+ }
++
++#ifdef CMPROXY_HOST
++// The mark of the draw at hand, as BodyMarkDraw set it: its bits and the bits it writes (cmproxy's ClassMark ORs its
++// kind of light into bits 0-1 and writes both at once). Zero when there is no mark this frame.
++void BodyMarkBits(DWORD& ref, DWORD& writeMask)
++{
++    if (!g_started || g_skipFrame)
++    {
++        ref = writeMask = 0;
++        return;
++    }
++    ref = g_ref;
++    writeMask = g_writeMask;
++}
++#endif
+ 
+ bool BodyMarkLive(DWORD& bit)
+ {
+--- comfyatmosphere/src/bodymask.h
++++ cmproxy/comfy/bodymask.h
+@@ -1,3 +1,4 @@
++// Modified 2026-10-19 for cmproxy.dll (WoW Vanilla Remastered, SoloShell): BodyMarkBits (CMPROXY_HOST).
+ // bodymask: which pixels on screen show a player or a creature, for the sun shadows. See bodymask.cpp.
+ #pragma once
+ 
+@@ -15,4 +16,7 @@
+ // The mark is in the stencil now (bit 0x80 on a body drawn so far this world), for a pass that skips bodies.
+ bool BodyMarkLive(DWORD& bit);
+ void BodyMaskReset();                             // before Reset: drop every D3DPOOL_DEFAULT object
++#ifdef CMPROXY_HOST
++void BodyMarkBits(DWORD& ref, DWORD& writeMask);  // cmproxy.dll: the mark of the draw at hand (see bodymask.cpp)
++#endif
+ void BodyMaskProbe();                             // log the next three frames' model draws near the player
+--- comfyatmosphere/src/config.cpp
++++ cmproxy/comfy/config.cpp
+@@ -1,3 +1,5 @@
++// Modified 2026-10-19 for cmproxy.dll (WoW Vanilla Remastered, SoloShell): the sections are named comfy_* (they live
++// in cmproxy.ini beside the proxy's own); 2026-10-26: [comfy_rays] knee, glare, glareRadius.
+ #include "config.h"
+ 
+ #include <cstdio>
+@@ -46,25 +48,25 @@
+ 
+ namespace
+ {
+-    const wchar_t* kFog     = L"fog";
+-    const wchar_t* kSun     = L"sun";
+-    const wchar_t* kClient  = L"client";
+-    const wchar_t* kSky     = L"sky";
+-    const wchar_t* kClouds  = L"clouds";
+-    const wchar_t* kWater   = L"water";
+-    const wchar_t* kDepth   = L"depth";
+-    const wchar_t* kShadow  = L"shadow";
+-    const wchar_t* kVolume  = L"volume";
+-    const wchar_t* kLamps   = L"lamps";
+-    const wchar_t* kSunShadows = L"sunshadows";
+-    const wchar_t* kRays    = L"rays";
+-    const wchar_t* kNight   = L"night";
+-    const wchar_t* kColour  = L"colour";
+-    const wchar_t* kLighthouse = L"lighthouse";
+-    const wchar_t* kGrass   = L"grass";
+-    const wchar_t* kTime    = L"time";
+-    const wchar_t* kBench   = L"bench";
+-    const wchar_t* kGeneral = L"general";
++    const wchar_t* kFog     = L"comfy_fog";
++    const wchar_t* kSun     = L"comfy_sun";
++    const wchar_t* kClient  = L"comfy_client";
++    const wchar_t* kSky     = L"comfy_sky";
++    const wchar_t* kClouds  = L"comfy_clouds";
++    const wchar_t* kWater   = L"comfy_water";
++    const wchar_t* kDepth   = L"comfy_depth";
++    const wchar_t* kShadow  = L"comfy_shadow";
++    const wchar_t* kVolume  = L"comfy_volume";
++    const wchar_t* kLamps   = L"comfy_lamps";
++    const wchar_t* kSunShadows = L"comfy_sunshadows";
++    const wchar_t* kRays    = L"comfy_rays";
++    const wchar_t* kNight   = L"comfy_night";
++    const wchar_t* kColour  = L"comfy_colour";
++    const wchar_t* kLighthouse = L"comfy_lighthouse";
++    const wchar_t* kGrass   = L"comfy_grass";
++    const wchar_t* kTime    = L"comfy_time";
++    const wchar_t* kBench   = L"comfy_bench";
++    const wchar_t* kGeneral = L"comfy_general";
+ 
+     // Each reader notes the key and the value it used (ConfigKeys). The ini's text runs on to any comment,
+     // so a number is read from its start.
+@@ -441,11 +443,18 @@
+     s.lamps.sprites      = GetB(kLamps, L"sprites", s.lamps.sprites, ini);
+     s.lamps.files        = GetB(kLamps, L"files", s.lamps.files, ini);
+     s.lamps.fogReach     = Clamp(GetF(kLamps, L"fogReach", s.lamps.fogReach, ini), 0.5f, 4.0f);
++    s.lamps.warm         = Clamp(GetF(kLamps, L"warm", s.lamps.warm, ini), 0.0f, 1.0f);   // cmproxy.dll, 2026-10-19
+     s.lamps.spriteReach  = Clamp(GetF(kLamps, L"spriteReach",  s.lamps.spriteReach,  ini), 1.0f, 60.0f);
+     s.lamps.spriteGain   = Clamp(GetF(kLamps, L"spriteGain",   s.lamps.spriteGain,   ini), 0.0f, 10.0f);
++    s.lamps.candles      = Clamp(GetF(kLamps, L"candles",      s.lamps.candles,      ini), 0.0f, 100.0f);   // cmproxy.dll, 2026-10-27
++    s.lamps.crowd        = Clamp(GetF(kLamps, L"crowd",        s.lamps.crowd,        ini), 0.0f, 1.0f);
+     s.lamps.debug        = GetI(kLamps, L"debug", s.lamps.debug, ini);
+ 
+     s.rays.enabled      = GetB(kRays, L"enabled",      s.rays.enabled,      ini);
++    s.rays.knee         = Clamp(GetF(kRays, L"knee",         s.rays.knee,         ini), 0.0f, 1.0f);   // cmproxy.dll, 2026-10-26
++    s.rays.glare        = Clamp(GetF(kRays, L"glare",        s.rays.glare,        ini), 0.0f, 1.0f);   // cmproxy.dll, 2026-10-26
++    s.rays.glareRadius  = Clamp(GetF(kRays, L"glareRadius",  s.rays.glareRadius,  ini), 0.05f, 3.0f);
++    s.rays.glareLift    = Clamp(GetF(kRays, L"glareLift",    s.rays.glareLift,    ini), 0.0f, 2.0f);
+     s.rays.strength     = Clamp(GetF(kRays, L"strength",     s.rays.strength,     ini), 0.0f, 100.0f);
+     s.rays.maxExposure  = Clamp(GetF(kRays, L"maxExposure",  s.rays.maxExposure,  ini), 0.0f, 20.0f);
+     s.rays.threshold    = Clamp(GetF(kRays, L"threshold",    s.rays.threshold,    ini), 0.0f, 0.99f);
+--- comfyatmosphere/src/config.h
++++ cmproxy/comfy/config.h
+@@ -1,4 +1,7 @@
+ // comfyatmos.ini: the settings of every effect, one section each.
++//
++// Modified 2026-10-19 for cmproxy.dll (WoW Vanilla Remastered, SoloShell): LampSettings::warm; 2026-10-26: LampSettings::day
++// 0 (lamps at night only). GPL-3.0 as the original.
+ #pragma once
+ 
+ #include <windows.h>
+@@ -371,7 +374,8 @@
+                                     // door. The Goldshire inn holds 34 lights within 30 yards, and with every one
+                                     // drawn (2026-10-01) the air between them washed out. Indoor Lamps, in percent
+     float density      = 0.03f;     // how much the air scatters a lamp's light, per yard
+-    float day          = 51.0f;     // % of the night strength by day (Lamps by Day), by [night] dusk, dawn and fade
++    float day          = 0.0f;      // % of the night strength by day (Lamps by Day), by [night] dusk, dawn and fade.
++                                    // cmproxy.dll, 2026-10-26, the owner: lamps glow at night only (51 until cm-374)
+     float maxDistance  = 120.0f;    // yards: a light further away than this adds nothing
+     int   maxLights    = 32;        // the most lights one screen tile draws, nearest first, 1..32 (lampglow.cpp)
+     float keep         = 2.0f;      // seconds a light on screen may go unseen before it fades out. A light
+@@ -390,6 +394,16 @@
+                                     // lights carry their own). 10 until 2026-09-28
+     float spriteGain   = 1.5f;      // a lamppost's brightness: its sprite's colour (0.95 0.60 0.22) x this.
+                                     // 1.5 is about a torch's (1.40 0.87 0.40)
++    float warm         = 0.0f;      // cmproxy.dll, 2026-10-19: 0 = each lamp in the colour its model gives, 1 = every
++                                    // lamp warm (1.0 0.62 0.29) at the same brightness. Tirisfall's street lamps
++                                    // (TIRISFALLSTREETLAMP01, Brill and Silverpine) glow green (0.51 1.00 0.23)
++    // cmproxy.dll, 2026-10-27 (the owner: the Hallow's End candles on the Trade District's fountain "absolutely overloaded"
++    // - 33 SkullCandle01 within 4 yards, each a CANDLE of the models' list with a lamppost's full light, candle run 1):
++    // a candle (the word CANDLE in its model's name, mapwmo.cpp) gets candles percent of that light; and crowd (0..1)
++    // shares the light of candles within kCrowd yards of each other: each is divided by their number to this power
++    // (1 = the group as one candle). 100 = as until cm-379; 10 after candle run 2 (candles show, the blot is gone)
++    float candles      = 10.0f;
++    float crowd        = 0.0f;
+     int   debug        = 0;         // 1 = the glow alone, over black; 2 = the distance it reads (white = 50 yd);
+                                     // 3 = the light on surfaces alone
+ };
+@@ -399,6 +413,21 @@
+ struct RaysSettings
+ {
+     bool  enabled     = true;
++    // cmproxy.dll, 2026-10-26 (the owner: the sun too bright to look into, the rays kept): up to this brightness of
++    // the frame (its brightest channel, 0..1) the rays are added in full; above it they give way, to nothing at
++    // white. Trees, ground and the shafts between them keep the rays as before; the sky round an open sun, already
++    // near white, no longer clips into a white third of the screen. 1 = added everywhere, as until cm-374
++    float knee        = 0.5f;
++    // cmproxy.dll, 2026-10-26 (the owner again: the low sun still a white sky, the rays kept): on open sky round the sun
++    // their light is taken down by this share at the sun, by less further off, by nothing from glareRadius on (screen
++    // heights). There it is no shaft but a white blot over the sky; the shafts lie over what stands in front of the sky
++    // and in the sky further off, and keep their light. 0 = as until cm-375. Needs [depth] (the sky is where it holds nothing)
++    float glare       = 0.9f;
++    float glareRadius = 0.9f;
++    // ... and the light they take from the sky round the sun, which the proxy keeps darker there now ([sky] domeTop,
++    // [post] glowSun): lifted by up to this share at the sun, never past white, so the shafts over trees and land keep
++    // the light they had (run wvr-t15: without it a fifth less at a sun 25 degrees up). 0 = none
++    float glareLift   = 0.3f;
+ 
+     // The dial. 0 = no rays, 100 = maxExposure, on a square curve: exposure = maxExposure x (strength/100)^2.
+     // 5.7 keeps the default of 35 at 0.7, the exposure it had when the dial was linear with a maximum of 2.
+--- comfyatmosphere/src/grass.cpp
++++ cmproxy/comfy/grass.cpp
+@@ -1,3 +1,5 @@
++// Modified 2026-10-29 for cmproxy.dll (WoW Vanilla Remastered, SoloShell): a draw counts as grass only when the client
++// draws it as grass, alpha tested, blended and two-sided (GrassState; Dire Maul's halls lit up white before).
+ // grass: the grass in the wind. From comfygrass (2026-10-06), which was a DLL of its own until then; its
+ // README and src/README.md hold the reverse engineering, and NOTES.md, "The grass in the wind", the merge.
+ //
+@@ -12,7 +14,8 @@
+ // A draw is grass when it has no vertex shader, its world matrix has no rotation (grass is batched per map
+ // chunk, so its world is a pure translation; trees and bushes share the vertex format but are rotated), its
+ // stride is 36 (POSITION f3, NORMAL f3, COLOR, TEXCOORD0 f2), it is a triangle list, and it has 64 vertices or
+-// more (about 65 small doodads share the format).
++// more (about 65 small doodads share the format). Its world is on the map chunks' grid (OnChunkGrid), and it is
++// drawn as the client draws grass, alpha tested, blended and two-sided (GrassState, 2026-10-29: Dire Maul's halls).
+ //
+ // The wind shader writes the vertex shader constants c0 to c21. The client uploads a constant only when its
+ // own copy changes, so the client's values are written back after each grass draw: rain (rain.bls) once drew
+@@ -133,6 +136,8 @@
+     float    g_cam[3] = {};
+     bool     g_camRead = false, g_camOk = false;
+     unsigned g_offGrid = 0, g_offGridLast = 0;
++    unsigned g_offState = 0, g_offStateLast = 0;   // left out by their blend (GrassState)
++    int      g_offStateSaid = 0;
+ 
+     bool OnChunkGrid(const D3DMATRIX& w)
+     {
+@@ -150,6 +155,41 @@
+                 return false;
+         }
+         return true;
++    }
++
++    // As the client draws its grass (2026-10-29): alpha tested, blended SRCALPHA / INVSRCALPHA, both sides (the proxy's
++    // frame log of run cm-321, its kind "thin"). The owner, Dire Maul: "Grass in the Wind" lit its halls white, a bright
++    // wedge with a hard edge on the floor. The map is one building placed at the world's origin with no turn, so its
++    // draws passed every test above, the grid's too: 3 to 8 a frame, unblended, not alpha tested, one side (runs dm-2,
++    // dm-3b), lit through the wind shader, which takes a corner alpha under 255 for a height and sets it to 1.
++    bool GrassState(IDirect3DDevice9* dev)
++    {
++        DWORD at = FALSE, blend = FALSE, src = 0, dst = 0, cull = 0;
++        dev->lpVtbl->GetRenderState(dev, D3DRS_ALPHATESTENABLE, &at);
++        dev->lpVtbl->GetRenderState(dev, D3DRS_ALPHABLENDENABLE, &blend);
++        dev->lpVtbl->GetRenderState(dev, D3DRS_SRCBLEND, &src);
++        dev->lpVtbl->GetRenderState(dev, D3DRS_DESTBLEND, &dst);
++        dev->lpVtbl->GetRenderState(dev, D3DRS_CULLMODE, &cull);
++        const bool ok = at && blend && src == D3DBLEND_SRCALPHA && dst == D3DBLEND_INVSRCALPHA && cull == D3DCULL_NONE;
++        if (!ok && g_offStateSaid < 16)
++        {
++            // each state once
++            static DWORD said[16];
++            const DWORD key = (at ? 1u : 0u) | (blend ? 2u : 0u) | (src << 2) | (dst << 10) | (cull << 18);
++            bool known = false;
++            for (int k = 0; k < g_offStateSaid; ++k)
++                known = known || said[k] == key;
++            if (!known)
++            {
++                said[g_offStateSaid++] = key;
++                char map[64] = {};
++                if (!ClientMapName(map, sizeof(map)))
++                    map[0] = 0;
++                Log("grass: a draw in the grass's format left out by its state, on \"%s\": alpha test %lu, blend %lu (%lu / "
++                    "%lu), cull %lu", map, at, blend, src, dst, cull);
++            }
++        }
++        return ok;
+     }
+ 
+     // ---------------------------------------------------------------------------------------------
+@@ -713,6 +753,11 @@
+         ++g_offGrid;
+         return false;
+     }
++    if (!GrassState(dev))
++    {
++        ++g_offState;
++        return false;
++    }
+     if (!EnsureWindShader(dev))
+         return false;
+ 
+@@ -868,6 +913,8 @@
+     g_draws = g_verts = 0;
+     g_offGridLast = g_offGrid;
+     g_offGrid = 0;
++    g_offStateLast = g_offState;
++    g_offState = 0;
+     g_frameReady = false;
+     g_camRead = false;
+     const GrassSettings& g = g_cfg.grass;
+@@ -915,10 +962,10 @@
+ void GrassProbe()
+ {
+     const GrassSettings& g = g_cfg.grass;
+-    Log("grass: %s; last frame %u draws, %u vertices, %u left out off the chunks' grid%s; the fill loop %s; the "
+-        "wind shader %s; the parting %s",
++    Log("grass: %s; last frame %u draws, %u vertices, %u left out off the chunks' grid%s, %u by their state; the fill "
++        "loop %s; the wind shader %s; the parting %s",
+         g_otherDll ? "off, comfygrass.dll draws it" : !g.enabled || !g_cfg.master ? "off" : "on", g_drawsLast,
+-        g_vertsLast, g_offGridLast, g_camOk ? "" : " (no camera: the grid not tested)", g_fillPatched ? "patched (each vertex has its height)" : g_fillTried ? "NOT patched (the bend "
++        g_vertsLast, g_offGridLast, g_camOk ? "" : " (no camera: the grid not tested)", g_offStateLast, g_fillPatched ? "patched (each vertex has its height)" : g_fillTried ? "NOT patched (the bend "
+         "comes from the texture)" : "not patched yet", g_windVS ? "ready" : g_windVSTried ? "FAILED" : "not made yet",
+         g_anchorValid ? "on the player" : "off (no player, on a ship, or [grass] parting 0)");
+ }
+--- comfyatmosphere/src/lampglow.cpp
++++ cmproxy/comfy/lampglow.cpp
+@@ -1,4 +1,7 @@
+ // lampglow: the fog glowing around lamps, lanterns and torches.
++//
++// Modified 2026-10-19 for cmproxy.dll (WoW Vanilla Remastered, SoloShell): [lamps] warm moves each light's colour toward
++// a warm lamp's. GPL-3.0 as the original.
+ //
+ // The lights come from lamps.cpp's tracker: the client's own point lights (torches and braziers) and the
+ // glow sprites of lampposts. Each is a point in the fog that lights the air around it, and the air scatters
+@@ -519,6 +522,21 @@
+             L.fill = true;
+         }
+     }
++    // [lamps] warm (cmproxy.dll, 2026-10-19, the owner: green lamps in Silverpine Forest): each light's colour moved
++    // toward a warm lamp's at the same brightest channel. 0 leaves the colour each model gives (Tirisfall's street
++    // lamps are green), 1 makes every lamp warm.
++    if (l.warm > 0.0f)
++    {
++        const float warmCol[3] = { 1.0f, 0.62f, 0.29f };
++        for (int i = 0; i < found; ++i)
++        {
++            float* c = lights[i].colour;
++            const float top = (std::max)(c[0], (std::max)(c[1], c[2]));
++            for (int k = 0; k < 3; ++k)
++                c[k] += (warmCol[k] * top - c[k]) * l.warm;
++        }
++    }
++
+     // The night's darkness, drawn in the pass that lights surfaces. Not in a debug view: those show one part
+     // alone, over black.
+     float darkWorld[3] = { 1.0f, 1.0f, 1.0f }, darkSky[3] = { 1.0f, 1.0f, 1.0f };
+--- comfyatmosphere/src/lamps.cpp
++++ cmproxy/comfy/lamps.cpp
+@@ -1,3 +1,5 @@
++// Modified 2026-10-27 for cmproxy.dll (WoW Vanilla Remastered, SoloShell): [lamps] candles scales a candle's light,
++// and [lamps] crowd lets candles close to each other share it (LampSettings in config.h).
+ // lamps: a probe for local lights (street lamps, lanterns, torches), to find where their positions can
+ // be taken from before any light is drawn for them. F12 opens it with the frame probe. Stand still: the
+ // report places each light by where it was first seen, and a moving camera spreads one light into several.
+@@ -94,6 +96,7 @@
+     constexpr float    kSame          = 0.2f;  // yards: two sightings in one frame this near are one light
+     constexpr float    kFollow[2]     = { 3.0f, 1.0f };   // yards a light may move between frames, by kind
+     constexpr float    kStill         = 1.0f;  // yards a sprite may drift from where it was first seen
++    constexpr float    kCrowd         = 4.0f;  // yards: candles this near each other share their light ([lamps] crowd)
+     constexpr float    kNearLight     = 1.5f;  // yards: a sprite this near a client light is that light
+     constexpr double   kGrace         = 0.25;  // seconds unseen before a light starts to fade
+     constexpr float    kEdge          = 0.03f; // share of the screen at each edge that does not count as on it
+@@ -1428,6 +1431,24 @@
+         l.kind  = 1;
+         l.fire  = IsFire(file[f].what);
+         l.fill  = file[f].fill;
++        // [lamps] candles and crowd (cmproxy.dll, 2026-10-27, LampSettings): a candle is no lamppost
++        if (strcmp(file[f].what, "CANDLE") == 0)
++        {
++            float k = g_cfg.lamps.candles * 0.01f;
++            if (g_cfg.lamps.crowd > 0.0f)
++            {
++                int crowdN = 0;   // itself too
++                for (int o = 0; o < nf; ++o)
++                    if (!file[o].fill && strcmp(file[o].what, "CANDLE") == 0 && Dist3(file[o].pos, file[f].pos) <= kCrowd)
++                        ++crowdN;
++                if (crowdN > 1)
++                    k /= powf(static_cast<float>(crowdN), g_cfg.lamps.crowd);
++            }
++            if (!(k > 0.0f))
++                continue;
++            for (int i = 0; i < 3; ++i)
++                l.colour[i] *= k;
++        }
+         g_gathered.push_back(l);
+     }
+     for (const Tracked& t : g_tracked)
+--- comfyatmosphere/src/mapterrain.cpp
++++ cmproxy/comfy/mapterrain.cpp
+@@ -1,4 +1,8 @@
+ // mapterrain: the ground and the buildings read from the client's map files, for the shadow map.
++//
++// Modified 2026-10-19 for cmproxy.dll (WoW Vanilla Remastered, SoloShell): a lamp whose light is not warm logs its
++// model once (the owner's green lamps in Silverpine Forest); 2026-10-26: a tile's ground and doodad arrays are let
++// go once they are on the GPU (the 32-bit address space). GPL-3.0 as the original.
+ //
+ // The shadow cache (shadow.cpp) holds what the client drew, and the client draws a terrain chunk past
+ // about 250 yards with a coarse mesh: 41 vertices and 64 triangles in place of 145 and 256. A mountain
+@@ -57,6 +61,7 @@
+ #include "client.h"
+ #include "common.h"
+ #include "mapterrain.h"
++#include "mapmemory.h"
+ #include "memtrace.h"
+ #include "mapm2.h"
+ #include "mapwmo.h"
+@@ -155,6 +160,11 @@
+         unsigned               wmoDoodads = 0;          // of the doodads, those the buildings place
+         unsigned               wmoLeafTris = 0;         // the buildings' alpha-keyed triangles, with the leaves
+         double                 dMs = 0.0;
++        // cmproxy.dll, 2026-10-26: what v, idx and the doodads' arrays held once they went to the GPU, where the arrays
++        // are let go (FreeTerrainCopy, FreeDoodadCopy) - the game's 32-bit address space ran out (run wvr-t0: the map
++        // terrain held 525 MB on a five-place flight, 227 MB of it these copies and the rest the buffers themselves)
++        uint32_t               nV = 0, nIdx = 0;                    // the ground's corners and indices
++        uint32_t               nDSolidV = 0, nDLeafV = 0, nDSolidIdx = 0, nDLeafIdx = 0;
+     };
+ 
+     struct Tile
+@@ -221,11 +231,44 @@
+                 r[i][j] = z[i][0] * yx[0][j] + z[i][1] * yx[1][j] + z[i][2] * yx[2][j];
+     }
+ 
++    // One MODF entry (64 bytes at o) into p, all but its name. mid is the world's centre in the entry's numbers: kMid
++    // in a tile, 0 in a map's WDT (WdtBuildings).
++    void Place(const std::vector<uint8_t>& d, size_t o, float mid, Placement& p)
++    {
++        const float deg = 3.14159265f / 180.0f;
++        p.uid = U32(d, o + 4);
++        float raw[3], rotDeg[3], lo[3], hi[3];
++        memcpy(raw, &d[o + 8], 12);
++        memcpy(rotDeg, &d[o + 20], 12);
++        memcpy(lo, &d[o + 32], 12);
++        memcpy(hi, &d[o + 44], 12);
++        float r[3][3];
++        EulerZYX(rotDeg[1] * deg, rotDeg[0] * deg, rotDeg[2] * deg, r);
++        // The half turn negates the world's x and y; the row-vector matrix is the transpose.
++        for (int i = 0; i < 3; ++i)
++            for (int j = 0; j < 3; ++j)
++                p.rot[i][j] = (j < 2 ? -1.0f : 1.0f) * r[j][i];
++        p.pos[0] = mid - raw[2];
++        p.pos[1] = mid - raw[0];
++        p.pos[2] = raw[1];
++        p.lo[0] = mid - (std::max)(lo[2], hi[2]); p.hi[0] = mid - (std::min)(lo[2], hi[2]);
++        p.lo[1] = mid - (std::max)(lo[0], hi[0]); p.hi[1] = mid - (std::min)(lo[0], hi[0]);
++        p.lo[2] = (std::min)(lo[1], hi[1]);       p.hi[2] = (std::max)(lo[1], hi[1]);
++        memcpy(&p.doodadSet, &d[o + 58], 2);
++    }
++
++    std::string UpperName(const std::vector<uint8_t>& d, size_t from, size_t end)
++    {
++        std::string n;
++        for (size_t k = from; k < end && d[k]; ++k)
++            n += static_cast<char>(d[k] >= 'a' && d[k] <= 'z' ? d[k] - 32 : d[k]);
++        return n;
++    }
++
+     // The tile's MODF into placements.
+     void Buildings(const std::vector<uint8_t>& d, size_t mwmo, size_t mwmoSize, size_t mwid, size_t mwidSize,
+                    size_t modf, size_t modfSize, std::vector<Placement>& out)
+     {
+-        const float deg = 3.14159265f / 180.0f;
+         for (size_t o = modf; o + 64 <= modf + modfSize; o += 64)
+         {
+             const uint32_t nameId = U32(d, o);
+@@ -235,30 +278,54 @@
+             if (nameOff >= mwmoSize)
+                 continue;
+             Placement p;
+-            p.uid = U32(d, o + 4);
+-            for (size_t k = mwmo + nameOff; k < mwmo + mwmoSize && d[k]; ++k)
+-                p.name += static_cast<char>(d[k] >= 'a' && d[k] <= 'z' ? d[k] - 32 : d[k]);
+-            float raw[3], rotDeg[3], lo[3], hi[3];
+-            memcpy(raw, &d[o + 8], 12);
+-            memcpy(rotDeg, &d[o + 20], 12);
+-            memcpy(lo, &d[o + 32], 12);
+-            memcpy(hi, &d[o + 44], 12);
+-            float r[3][3];
+-            EulerZYX(rotDeg[1] * deg, rotDeg[0] * deg, rotDeg[2] * deg, r);
+-            // The half turn negates the world's x and y; the row-vector matrix is the transpose.
+-            for (int i = 0; i < 3; ++i)
+-                for (int j = 0; j < 3; ++j)
+-                    p.rot[i][j] = (j < 2 ? -1.0f : 1.0f) * r[j][i];
+-            p.pos[0] = kMid - raw[2];
+-            p.pos[1] = kMid - raw[0];
+-            p.pos[2] = raw[1];
+-            p.lo[0] = kMid - (std::max)(lo[2], hi[2]); p.hi[0] = kMid - (std::min)(lo[2], hi[2]);
+-            p.lo[1] = kMid - (std::max)(lo[0], hi[0]); p.hi[1] = kMid - (std::min)(lo[0], hi[0]);
+-            p.lo[2] = (std::min)(lo[1], hi[1]);        p.hi[2] = (std::max)(lo[1], hi[1]);
+-            memcpy(&p.doodadSet, &d[o + 58], 2);
++            p.name = UpperName(d, mwmo + nameOff, mwmo + mwmoSize);
++            Place(d, o, kMid, p);
+             if (!p.name.empty())
+                 out.push_back(std::move(p));
+         }
++    }
++
++    // A map that is one building and no tiles (2026-10-29): its WDT says so in MPHD (flag 1) and places the building
++    // itself, in MWMO and MODF (no MWID: the n-th name). Dire Maul, Kl_Diremaul_Instance.wmo: MODF at 0, 0, 0 turned by
++    // 180 degrees, and the root's own box is the world box of the core's vmap - the same maths as a tile's with the
++    // world's centre at 0 (only checked there, at 0). Without it the building was unknown: no ceiling for MapIndoors, so
++    // the sun shadows and their sunlight ran in its halls, and the client's draws alone cast, a ceiling only while the
++    // client drew it - the light came and went with the camera (the owner's video).
++    bool WdtBuildings(const std::vector<uint8_t>& d, std::vector<Placement>& out)
++    {
++        size_t mwmo = 0, mwmoSize = 0, modf = 0, modfSize = 0;
++        uint32_t flags = 0;
++        for (size_t o = 0; o + 8 <= d.size();)
++        {
++            const uint32_t tag = U32(d, o), size = U32(d, o + 4);
++            if (o + 8 + static_cast<size_t>(size) > d.size())
++                break;
++            if (tag == 0x4D504844 && size >= 4) flags = U32(d, o + 8);   // "MPHD"
++            if (tag == 0x4D574D4F) { mwmo = o + 8; mwmoSize = size; }      // "MWMO"
++            if (tag == 0x4D4F4446) { modf = o + 8; modfSize = size; }      // "MODF"
++            o += 8 + static_cast<size_t>(size);
++        }
++        if (!(flags & 1) || !mwmoSize || !modfSize)
++            return false;
++        for (size_t o = modf; o + 64 <= modf + modfSize; o += 64)
++        {
++            // the nameId-th name in MWMO
++            size_t at = mwmo;
++            for (uint32_t n = U32(d, o); n > 0 && at < mwmo + mwmoSize; --n)
++            {
++                while (at < mwmo + mwmoSize && d[at])
++                    ++at;
++                ++at;
++            }
++            if (at >= mwmo + mwmoSize)
++                continue;
++            Placement p;
++            p.name = UpperName(d, at, mwmo + mwmoSize);
++            Place(d, o, 0.0f, p);
++            if (!p.name.empty())
++                out.push_back(std::move(p));
++        }
++        return !out.empty();
+     }
+ 
+     // --- doodads, on the loader thread ---
+@@ -450,6 +517,17 @@
+                 EulerZYX(rotDeg[1] * deg, rotDeg[0] * deg, rotDeg[2] * deg, r);
+                 const float sc = scale16 / 1024.0f;
+                 const int nf = LightFlames(it->second.get(), strcmp(word, "FLAME") != 0, fp, colour);
++                // cmproxy.dll, 2026-10-19 (green lamps in Silverpine Forest): a light that is not warm names its model
++                // once, with the colour its glow or its particles gave.
++                if (colour[1] > colour[0] * 0.9f || colour[2] > colour[1])
++                {
++                    static std::unordered_set<std::string> said;
++                    if (said.insert(name).second)
++                        Log("lamps: %s (%s) gives a light of colour (%.2f %.2f %.2f), from its %s", name.c_str(), word,
++                            colour[0], colour[1], colour[2],
++                            !it->second ? "default (not read)" : !it->second->haveColour ? "default" :
++                            it->second->flame == 2 ? "glow quads" : "particles");
++                }
+                 for (int f = 0; f < nf; ++f)
+                 {
+                     MapLight L = {};
+@@ -809,11 +887,13 @@
+     // --- the loader thread ---------------------------------------------------------------------------
+ 
+     enum JobKind { kJobTile, kJobBuilding, kJobTexture, kJobObject, kJobLooseTexture, kJobFile, kJobCreature, kJobModelViews,
++                   kJobWdt,      // the map's WDT, for a map that is one building (WdtBuildings)
+                    kJobQuit };   // the hot reload's detach: the loader frees what it holds and ends
+     struct Job { JobKind kind; std::string name; int a, b; unsigned gen; bool groundOnly = false; };   // name: the map, the WMO, the BLP
+                                                                                                     // a: a game object's display id
+     struct Loaded { std::string name; unsigned gen; bool ok; WmoMesh mesh; double ms; };
+     struct LoadedTex { std::string name; unsigned gen; bool ok; BlpData data; };
++    struct LoadedWdt { std::string map; unsigned gen; bool found; std::vector<Placement> wmos; };
+ 
+     // What a game object's model gives as light (2026-10-01): read once for each display id, by the loader.
+     struct ObjectLight
+@@ -872,6 +952,7 @@
+     std::deque<Job>         g_jobs;
+     std::deque<Mesh>        g_done;
+     std::deque<Loaded>      g_doneWmo;
++    std::deque<LoadedWdt>   g_doneWdt;
+     std::deque<LoadedTex>   g_doneTex;
+     std::deque<ObjectLight> g_doneObj;
+     // Textures another part asked for by name (MapRequestTexture), outside the tiles' own: kept until taken.
+@@ -1065,6 +1146,23 @@
+                 g_doneTex.push_back(std::move(t));
+                 continue;
+             }
++            if (job.kind == kJobWdt)
++            {
++                LoadedWdt w;
++                w.map = job.name;
++                w.gen = job.gen;
++                w.found = false;
++                char name[160];
++                _snprintf_s(name, sizeof(name), _TRUNCATE, "World\\Maps\\%s\\%s.wdt", job.name.c_str(), job.name.c_str());
++                if (open && MpqRead(name, file))
++                {
++                    w.found = true;
++                    WdtBuildings(file, w.wmos);
++                }
++                std::lock_guard<std::mutex> lock(g_mx);
++                g_doneWdt.push_back(std::move(w));
++                continue;
++            }
+             if (job.kind == kJobBuilding)
+             {
+                 Loaded w;
+@@ -1140,6 +1238,10 @@
+     };
+     std::vector<Inst>                      g_insts;      // every building in the tiles held, once
+     bool                                   g_instDirty = true;
++    // The map's own buildings, from its WDT (WdtBuildings): a map that is one building and no tiles. g_insts points
++    // into it, so it changes only with g_instDirty set.
++    std::vector<Placement>                 g_mapWmos;
++    bool                                   g_wdtAsked = false;
+     std::unordered_map<long long, std::vector<const Placement*>> g_coverGrid;   // ready buildings, 4-yard cells
+     std::string                   g_map;
+     IDirect3DDevice9*             g_dev = nullptr;
+@@ -1151,6 +1253,26 @@
+ 
+     int Key(int a, int b) { return (a << 8) | (b & 0xFF); }
+     long long CellKey(long long cx, long long cy) { return (cx << 32) ^ (cy & 0xFFFFFFFFll); }
++
++    // cmproxy.dll, 2026-10-26: a tile's arrays let go once they are on the GPU, their counts kept (see Mesh::nV). A
++    // device change then reads the tile again, as a building is (DropGpu(Model)).
++    template <class T> void LetGo(std::vector<T>& v) { std::vector<T>().swap(v); }
++    void FreeTerrainCopy(Mesh& m)
++    {
++        if (m.v.empty() && m.idx.empty())
++            return;
++        m.nV   = static_cast<uint32_t>(m.v.size() / 3);
++        m.nIdx = static_cast<uint32_t>(m.idx.size());
++        LetGo(m.v); LetGo(m.vLow); LetGo(m.idx);
++    }
++    void FreeDoodadCopy(Mesh& m)
++    {
++        m.nDSolidV   = static_cast<uint32_t>(m.dSolid.size() / 3);
++        m.nDLeafV    = static_cast<uint32_t>(m.dLeaf.size() / 5);
++        m.nDSolidIdx = static_cast<uint32_t>(m.dSolidIdx.size());
++        m.nDLeafIdx  = static_cast<uint32_t>(m.dLeafIdx.size());
++        LetGo(m.dSolid); LetGo(m.dLeaf); LetGo(m.dSolidIdx); LetGo(m.dLeafIdx);
++    }
+ 
+     void DropGpu(Tile& t)
+     {
+@@ -1191,6 +1313,8 @@
+             DropGpu(kv.second);
+         g_texs.clear();
+         g_insts.clear();
++        g_mapWmos.clear();
++        g_wdtAsked = false;
+         g_coverGrid.clear();
+         g_doodadGrid.clear();
+         g_instDirty = true;
+@@ -1361,6 +1485,13 @@
+                     m.used = true;
+                     g_insts.push_back({ &p, &m, {}, {}, {}, -1, 0.0 });
+                 }
++        for (const Placement& p : g_mapWmos)
++            if (seen.insert(p.uid).second)
++            {
++                Model& m = g_models[p.name];
++                m.used = true;
++                g_insts.push_back({ &p, &m, {}, {}, {}, -1, 0.0 });
++            }
+         for (auto it = g_models.begin(); it != g_models.end();)
+         {
+             if (!it->second.used)
+@@ -1495,8 +1626,10 @@
+     }
+     if (dev != g_dev)
+     {
++        // the tiles' arrays went once they were on the GPU (FreeTerrainCopy, cmproxy.dll 2026-10-26): read them again
+         for (auto& kv : g_tiles)
+             DropGpu(kv.second);
++        g_tiles.clear();
+         for (auto& kv : g_models)
+             DropGpu(kv.second);
+         for (auto& kv : g_texs)
+@@ -1522,11 +1655,35 @@
+         std::thread(Loader).detach();
+         g_started = true;
+     }
++    // The map's WDT, once a map: a map that is one building places it there (WdtBuildings).
++    if (!g_wdtAsked)
++    {
++        g_wdtAsked = true;
++        std::lock_guard<std::mutex> lock(g_mx);
++        g_jobs.push_front({ kJobWdt, g_map, 0, 0, g_gen });   // a small read, before the tiles
++        g_cv.notify_one();
++    }
+ 
+     // What the loader finished.
+     bool coverDirty = false;
+     {
+         std::lock_guard<std::mutex> lock(g_mx);
++        while (!g_doneWdt.empty())
++        {
++            LoadedWdt w = std::move(g_doneWdt.front());
++            g_doneWdt.pop_front();
++            if (w.gen != g_gen || w.map != g_map)
++                continue;
++            if (!w.wmos.empty())
++            {
++                const Placement& p = w.wmos.front();
++                Log("map terrain: \"%s\" is a map of %u building%s placed by its WDT, %s at (%.1f %.1f %.1f)", w.map.c_str(),
++                    static_cast<unsigned>(w.wmos.size()), w.wmos.size() == 1 ? "" : "s", p.name.c_str(), p.pos[0], p.pos[1],
++                    p.pos[2]);
++                g_mapWmos = std::move(w.wmos);
++                g_instDirty = true;
++            }
++        }
+         while (!g_done.empty())
+         {
+             Mesh m = std::move(g_done.front());
+@@ -1549,6 +1706,8 @@
+                 it->second.dOnGpu = false;
+             }
+             it->second.mesh = std::move(m);
++            if (it->second.vb)
++                FreeTerrainCopy(it->second.mesh);   // read again in full: its ground is on the GPU already
+             it->second.pending = false;
+             it->second.upgrading = false;
+             g_instDirty = true;
+@@ -1656,7 +1815,14 @@
+     }
+     for (auto it = g_tiles.begin(); it != g_tiles.end();)
+     {
+-        if (Distance(x, y, it->first >> 8, it->first & 0xFF) > reach + 400.0f)
++        // cmproxy.dll, 2026-10-26: a tile read in full - up to 10 MB of doodads, and its buildings - that has gone 200
++        // yards past fullReach goes too, and is read again for its ground alone (the ask above, next frame). It was
++        // held until reach + 400, and on a flight that kept six times more of them than casting needs, in a 32-bit
++        // client that ran out of address space.
++        const float dist = Distance(x, y, it->first >> 8, it->first & 0xFF);
++        const bool fullTooFar = !it->second.pending && !it->second.upgrading && it->second.mesh.found &&
++                                !it->second.mesh.groundOnly && dist > fullReach + 200.0f;   // (a tile with no file stays: it would be asked for again and again)
++        if (dist > reach + 400.0f || fullTooFar)
+         {
+             DropGpu(it->second);
+             it = g_tiles.erase(it);   // a pending one's result is thrown away when it comes
+@@ -1753,6 +1919,7 @@
+                 SafeRelease(t.vbLow);
+             SafeRelease(ib);
+         }
++        FreeTerrainCopy(t.mesh);   // cmproxy.dll, 2026-10-26: on the GPU now
+         ++uploads;
+     }
+     // A tile's doodads, one tile a frame: up to 10 MB.
+@@ -1778,6 +1945,7 @@
+             continue;
+         }
+         t.dOnGpu = true;
++        FreeDoodadCopy(t.mesh);    // cmproxy.dll, 2026-10-26: on the GPU now (up to 10 MB a tile)
+         ++g_dTiles;
+         g_dMs += t.mesh.dMs;
+         coverDirty = true;
+@@ -2690,7 +2858,7 @@
+             d->SetStreamSource(dev, 0, t.dSolidVb, 0, 12);
+             d->SetIndices(dev, t.dSolidIb);
+         }
+-        const UINT nv = static_cast<UINT>(leaves ? me.dLeaf.size() / 5 : me.dSolid.size() / 3);
++        const UINT nv = leaves ? me.nDLeafV : me.nDSolidV;   // the arrays went to the GPU (FreeDoodadCopy)
+         for (size_t k = 0; k < runs.size(); ++k)
+         {
+             const Run& r = runs[k];
+@@ -2768,8 +2936,7 @@
+         d->SetTransform(dev, D3DTS_WORLD, &w);
+         d->SetStreamSource(dev, 0, low && t.vbLow ? t.vbLow : t.vb, 0, 12);
+         d->SetIndices(dev, t.ib);
+-        d->DrawIndexedPrimitive(dev, D3DPT_TRIANGLELIST, 0, 0, static_cast<UINT>(t.mesh.v.size() / 3), 0,
+-                                static_cast<UINT>(t.mesh.idx.size() / 3));
++        d->DrawIndexedPrimitive(dev, D3DPT_TRIANGLELIST, 0, 0, t.mesh.nV, 0, t.mesh.nIdx / 3);   // FreeTerrainCopy
+         ++drawn;
+     }
+     g_drawnLast = drawn;
+@@ -2956,7 +3123,7 @@
+         doodads += me.doodads;
+         missing += me.doodadsMissing;
+         wmoD += me.wmoDoodads;
+-        dTris += (me.dSolidIdx.size() + me.dLeafIdx.size()) / 3;
++        dTris += ((me.dSolidIdx.empty() ? me.nDSolidIdx : me.dSolidIdx.size()) + (me.dLeafIdx.empty() ? me.nDLeafIdx : me.dLeafIdx.size())) / 3;
+         dTiles += kv.second.dOnGpu;
+         settled += DoodadsSettled(kv.second);
+     }
+@@ -3093,3 +3260,55 @@
+     asked[n] = r;
+     return r;
+ }
++
++// cmproxy.dll, 2026-10-27 ([log] memory = 3): see mapmemory.h.
++void MapTerrainMemory(MapMemory& m)
++{
++    m = MapMemory();
++    const auto vb = [](IDirect3DVertexBuffer9* b) -> unsigned long long {
++        D3DVERTEXBUFFER_DESC d;
++        return b && SUCCEEDED(b->lpVtbl->GetDesc(b, &d)) ? d.Size : 0;
++    };
++    const auto ib = [](IDirect3DIndexBuffer9* b) -> unsigned long long {
++        D3DINDEXBUFFER_DESC d;
++        return b && SUCCEEDED(b->lpVtbl->GetDesc(b, &d)) ? d.Size : 0;
++    };
++    for (const auto& kv : g_tiles)
++    {
++        const Tile& t = kv.second;
++        if (t.pending)
++        {
++            ++m.pending;
++            continue;
++        }
++        ++(t.mesh.groundOnly ? m.groundTiles : m.fullTiles);
++        m.ground  += vb(t.vb) + vb(t.vbLow) + ib(t.ib);
++        m.doodads += vb(t.dSolidVb) + ib(t.dSolidIb) + vb(t.dLeafVb) + ib(t.dLeafIb);
++    }
++    for (const auto& kv : g_models)
++    {
++        const Model& o = kv.second;
++        if (o.vb || o.ib)
++            ++m.buildingModels;
++        m.buildings += vb(o.vb) + ib(o.ib);
++        for (const auto& tri : o.indoorTris)
++            m.kept += tri.capacity() * sizeof(float);
++        m.kept += o.spans.capacity() * sizeof(WmoSpan) + o.indoor.capacity() * sizeof(float);
++    }
++    for (const auto& kv : g_texs)
++    {
++        IDirect3DTexture9* tex = kv.second.tex;
++        if (!tex)
++            continue;
++        ++m.textures;
++        const DWORD levels = tex->lpVtbl->GetLevelCount(tex);
++        for (DWORD l = 0; l < levels; ++l)
++        {
++            D3DSURFACE_DESC d;
++            if (FAILED(tex->lpVtbl->GetLevelDesc(tex, l, &d)))
++                break;
++            const unsigned long long px = static_cast<unsigned long long>(d.Width) * d.Height;
++            m.leafTex += d.Format == D3DFMT_DXT1 ? px / 2 : d.Format == D3DFMT_A8R8G8B8 ? px * 4 : px;
++        }
++    }
++}
+--- comfyatmosphere/src/mapwmo.cpp
++++ cmproxy/comfy/mapwmo.cpp
+@@ -1,4 +1,7 @@
+ // mapwmo: a building (WMO) read from the client's archives, for the shadow map.
++//
++// Modified 2026-10-19 for cmproxy.dll (WoW Vanilla Remastered, SoloShell): a lamp whose light is not warm logs its
++// model once (the owner's green lamps in Silverpine Forest). GPL-3.0 as the original.
+ //
+ // A WMO is a root file and one file for each group: "<root>_000.wmo" and on. The root's MOHD gives the
+ // group count and MOMT the materials (64 bytes each, the blend mode at +8). A group file holds MOGP: a
+@@ -10,6 +13,7 @@
+ // An alpha-keyed material (blend mode 1: a grate, a fence, a vine) is left out: the client's own draw of
+ // it keeps its cut-out shape in the cache, and a blended one (2 and up: glass, water) casts nothing.
+ 
++#include "common.h"   // Log: cmproxy.dll, 2026-10-19 (a building's lamp that is not warm names its model)
+ #include "mapm2.h"
+ #include "mapwmo.h"
+ #include "mpq.h"
+@@ -227,6 +231,11 @@
+             info.word  = word;
+             info.reach = reach;
+             info.count = LightFlames(read ? &m : nullptr, strcmp(word, "FLAME") != 0, info.pos, info.colour);
++            // cmproxy.dll, 2026-10-19 (green lamps in Silverpine Forest): a light that is not warm names its model.
++            if (info.colour[1] > info.colour[0] * 0.9f || info.colour[2] > info.colour[1])
++                Log("lamps: %s (%s, in a building) gives a light of colour (%.2f %.2f %.2f), from its %s", name.c_str(),
++                    word, info.colour[0], info.colour[1], info.colour[2], !read ? "default (not read)" :
++                    !m.haveColour ? "default" : m.flame == 2 ? "glow quads" : "particles");
+         }
+         return g_lightModels.emplace(name, info).first->second;
+     }
+--- comfyatmosphere/src/rays.cpp
++++ cmproxy/comfy/rays.cpp
+@@ -1,4 +1,7 @@
+ // rays: sun shafts for the 1.12 client, as a post-process.
++//
++// Modified 2026-10-26 for cmproxy.dll (WoW Vanilla Remastered, SoloShell): [rays] knee, the rays give way where the
++// frame is already near white; [rays] glare, less of them on the open sky round the sun. GPL-3.0 as the original.
+ //
+ // GPU Gems 3, "Volumetric Light Scattering as a Post-Process": radial blur toward the sun's position on
+ // screen. Four steps, all at reduced resolution except the last:
+@@ -100,18 +103,22 @@
+ 
+     // The mask by depth: where the frame shows sky. s3 is the world's depth at full resolution; gD.xy is a
+     // quarter of a mask texel, so the four taps sit inside the pixel.
++    // [rays] glareLift (cmproxy.dll, 2026-10-26): round the sun the proxy keeps the sky darker than it was (cmproxy.cpp
++    // [sky] domeTop, [post] glowSun); the rays take their light from it as it was - the sky there lifted by up to
++    // glareLift at the sun, never past white - or every shaft over trees and land lost a fifth of its light (run wvr-t15).
+     const char* kMaskDepthHlsl = R"HLSL(
+ sampler2D s0 : register(s0);   // the scene (or the sky before the clouds), downsampled
+ sampler2D s2 : register(s2);   // 1x1: how much of this sun is in view (cover.cpp)
+ sampler2D s3 : register(s3);   // the world's depth (INTZ), full resolution
+ float4 gSun : register(c0);   // entry point uv.xy, 1/radius, absolute threshold floor
+ float4 gP   : register(c1);   // unused, aspect (w/h), unused, falloff exponent
+-float4 gD   : register(c2);   // a quarter of a mask texel, uv
++float4 gD   : register(c2);   // a quarter of a mask texel, uv; z 1 / glareRadius, w glareLift (0 = none)
+ float4 main(float2 uv : TEXCOORD0) : COLOR
+ {
+     float sky = step(0.99, tex2D(s3, uv + float2(-gD.x, -gD.y)).r) + step(0.99, tex2D(s3, uv + float2(gD.x, -gD.y)).r)
+               + step(0.99, tex2D(s3, uv + float2(-gD.x,  gD.y)).r) + step(0.99, tex2D(s3, uv + float2(gD.x,  gD.y)).r);
+-    float3 c = tex2D(s0, uv).rgb;
++    float2 g = (uv - gSun.xy) * float2(gP.y, 1.0) * gD.z;
++    float3 c = min(tex2D(s0, uv).rgb * (1.0 + gD.w * saturate(1.0 - dot(g, g))), 1.0);
+     float  l = dot(c, float3(0.299, 0.587, 0.114));
+     float  m = sky * 0.25 * saturate((l - gSun.w) / max(1.0 - gSun.w, 0.02));
+     float2 d = uv - gSun.xy;
+@@ -229,12 +236,26 @@
+ }
+ )HLSL";
+ 
++    // [rays] knee (cmproxy.dll, 2026-10-26): s1 is the frame before the rays, reduced (g_scene). Up to the knee's
++    // brightness (the brightest channel) the rays are added in full; above it they give way, to nothing at white.
++    // [rays] glare (the same day): on open sky (s3, the world's depth: 0.99 and up) round the sun they are taken down by
++    // glare at the sun, by less further off, by nothing from glareRadius screen heights on.
+     const char* kCompositeHlsl = R"HLSL(
+ sampler2D s0 : register(s0);
++sampler2D s1 : register(s1);
++sampler2D s3 : register(s3);  // the world's depth (INTZ), full resolution
+ float4 gC : register(c0);     // rgb gain: colour x exposure x fade
++float4 gK : register(c1);     // x 1 / (1 - knee), y 1 = the knee is on
++float4 gG : register(c2);     // xy the sun on the screen (uv), z 1 / glareRadius, w glare (0 = none)
++float4 gA : register(c3);     // x the screen's width / height
+ float4 main(float2 uv : TEXCOORD0) : COLOR
+ {
+-    return float4(tex2D(s0, uv).rgb * gC.rgb, 1.0);
++    float3 rays = tex2D(s0, uv).rgb * gC.rgb;
++    float3 f = tex2D(s1, uv).rgb;
++    float room = saturate((1.0 - max(f.r, max(f.g, f.b))) * gK.x);
++    float2 off = (uv - gG.xy) * float2(gA.x, 1.0) * gG.z;
++    float sky = step(0.99, tex2D(s3, uv).r);
++    return float4(rays * lerp(1.0, room, gK.y) * (1.0 - gG.w * saturate(1.0 - dot(off, off)) * sky), 1.0);
+ }
+ )HLSL";
+ 
+@@ -792,7 +813,7 @@
+         const float maskC[12] = {
+             sun.ex, sun.ey, 1.0f / (r.radius > 0.05f ? r.radius : 0.05f), r.threshold,
+             0.0f, static_cast<float>(bbW) / static_cast<float>(bbH), r.relThreshold, r.falloff,
+-            0.25f / g_rw, 0.25f / g_rh, 0.0f, 0.0f,
++            0.25f / g_rw, 0.25f / g_rh, 1.0f / r.glareRadius, r.glare > 0.0f ? r.glareLift : 0.0f,
+         };
+         IDirect3DTexture9* depth = r.mask == 1 && g_psMaskDepth ? DepthWorldTexture() : nullptr;
+         if (depth)
+@@ -891,9 +912,21 @@
+         const float dial     = r.strength * 0.01f;
+         const float exposure = dial * dial * r.maxExposure * sun.fade;
+         const DWORD col = r.color;
+-        float gain[4] = { ((col >> 16) & 0xFF) / 255.0f * exposure,
+-                          ((col >>  8) & 0xFF) / 255.0f * exposure,
+-                          ((col      ) & 0xFF) / 255.0f * exposure, 1.0f };
++        // [rays] knee (cmproxy.dll, 2026-10-26, the owner: the sun too bright to look into, the rays kept): added in
++        // full, the halo of an open sun on a sky already near white clipped a third of the screen to white (run
++        // wvr-s1: 34% of the pixels at 255 looking into the sun at 18:30, 16% with the rays off). Now they give way
++        // above the knee's brightness of the frame (c1, s1 = the reduced frame); below it, over trees, ground and
++        // the shafts between them, they are added as before. 1 = added everywhere, as until cm-374.
++        const bool knee = !r.debugView && r.knee < 0.99f;
++        // [rays] glare (2026-10-26, the owner: the low sun still a white sky): the open sky round the sun gets less of
++        // them (c2, c3, s3 the world's depth); without the depth copy it cannot tell sky from land, and nothing changes
++        IDirect3DTexture9* glareDepth = !r.debugView && r.glare > 0.0f ? DepthWorldTexture() : nullptr;
++        float gain[16] = { ((col >> 16) & 0xFF) / 255.0f * exposure,
++                           ((col >>  8) & 0xFF) / 255.0f * exposure,
++                           ((col      ) & 0xFF) / 255.0f * exposure, 1.0f,
++                           1.0f / (1.0f - (r.knee < 0.99f ? r.knee : 0.99f)), knee ? 1.0f : 0.0f, 0.0f, 0.0f,
++                           sun.ex, sun.ey, 1.0f / r.glareRadius, glareDepth ? r.glare : 0.0f,
++                           static_cast<float>(bbW) / static_cast<float>(bbH), 0.0f, 0.0f, 0.0f };
+         if (r.debugView)
+             gain[0] = gain[1] = gain[2] = 1.0f;
+ 
+@@ -905,8 +938,27 @@
+             d->SetRenderState(dev, D3DRS_DESTBLEND,        D3DBLEND_ONE);
+             d->SetRenderState(dev, D3DRS_BLENDOP,          D3DBLENDOP_ADD);
+         }
++        d->SetTexture(dev, 1, reinterpret_cast<IDirect3DBaseTexture9*>(g_scene.tex));
++        d->SetSamplerState(dev, 1, D3DSAMP_ADDRESSU,  D3DTADDRESS_CLAMP);
++        d->SetSamplerState(dev, 1, D3DSAMP_ADDRESSV,  D3DTADDRESS_CLAMP);
++        d->SetSamplerState(dev, 1, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
++        d->SetSamplerState(dev, 1, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
++        d->SetSamplerState(dev, 1, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
++        d->SetSamplerState(dev, 1, D3DSAMP_SRGBTEXTURE, 0);
++        if (glareDepth)
++        {
++            d->SetTexture(dev, 3, reinterpret_cast<IDirect3DBaseTexture9*>(glareDepth));
++            d->SetSamplerState(dev, 3, D3DSAMP_ADDRESSU,  D3DTADDRESS_CLAMP);
++            d->SetSamplerState(dev, 3, D3DSAMP_ADDRESSV,  D3DTADDRESS_CLAMP);
++            d->SetSamplerState(dev, 3, D3DSAMP_MINFILTER, D3DTEXF_POINT);
++            d->SetSamplerState(dev, 3, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
++            d->SetSamplerState(dev, 3, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
++            d->SetSamplerState(dev, 3, D3DSAMP_SRGBTEXTURE, 0);
++        }
+         const Target* shown = (r.debugView == 3 && g_skyCaptured) ? &g_sky : src;
+-        Pass(dev, shown->tex, bb, bbW, bbH, g_psComp, gain, 1);
++        Pass(dev, shown->tex, bb, bbW, bbH, g_psComp, gain, 4);
++        d->SetTexture(dev, 1, nullptr);
++        d->SetTexture(dev, 3, nullptr);
+         if (r.debugView)
+             break;                         // a debug view replaces the frame: one sun only
+         }
+--- comfyatmosphere/src/volume.cpp
++++ cmproxy/comfy/volume.cpp
+@@ -1,3 +1,5 @@
++// Modified 2026-10-19 for cmproxy.dll (WoW Vanilla Remastered, SoloShell): the CMPROXY_HOST parts take the proxy's haze
++// as the medium, march before the haze pass and lay the light on after it. See comfy_bridge.cpp.
+ // volume: volumetric light: the fog glowing where the sun reaches it.
+ //
+ // A lamp in a foggy room: the beam is not an object but the fog itself, lit. Walk around and it does not
+@@ -83,6 +85,9 @@
+ #include "volume.h"
+ #include "water.h"
+ #include "shadercache.h"
++#ifdef CMPROXY_HOST
++#include "comfy_bridge.h"   // cmproxy.dll: the proxy's haze as the medium (CfHaze)
++#endif
+ 
+ #include <algorithm>
+ #include <cmath>
+@@ -176,6 +181,19 @@
+ {
+     float4 g = tex2Dlod(sGround, float4(P.xy * gGr.z + gGr.xy, 0, 0));
+     return (gGr.z > 0.0) ? max(1.0 + gW.z * saturate((g.b - g.r) * gW.y), 1.0 + gW.w * g.g) : 1.0;
++}
++
++// cmproxy.dll (2026-10-19): the proxy's haze is the medium (comfy_bridge.h CfHaze, air_haze.hlsli). gH1.w = 1 then.
++float4 gH0 : register(c19);         // the haze: density per yard at its base, 1 / its height, the base's height from the camera, 1 = even under the base
++float4 gH1 : register(c20);         // the thin air's density per yard, 1 / the density at the base (the light's air follows the haze), -, 1 = on
++float4 gH2 : register(c21);         // the zone's fog in rain: where it begins, 1 / its stretch (yards of view depth), its most
++float4 gH3 : register(c22);         // the view's axis, world (view depth = distance x dot(dir, gH3))
++// The haze's density per yard at the height z (camera-relative), as air_haze.hlsli sums it in closed form.
++float HazeAt(float z)
++{
++    float h = z - gH0.z;
++    float layer = (gH0.w > 0.5) ? (h <= 0.0 ? 1.0 : exp(-min(h * gH0.y, 30.0))) : exp(clamp(-h * gH0.y, -30.0, 6.0));
++    return gH0.x * layer + gH1.x * exp(clamp(-h * (1.0 / 600.0), -3.0, 3.0));
+ }
+ )HLSL"
+     // Split: MSVC takes no string literal longer than 16 KB (C2026).
+@@ -251,6 +269,10 @@
+     float  sunF = 0.0;     // the same, the fog's, with its own phase (Fog Toward the Sun)
+     float  amb = 0.0;      // sky light scattered toward the camera
+     float  acc = 0.0;
++    // cmproxy.dll: the haze as the medium (gH1.w). U is the haze in shadow, in the haze's own measure (1 - transmittance),
++    // for air_ps.hlsl; Th the haze's transmittance so far; vd turns a distance into view depth for the zone's fog.
++    float  U   = 0.0, Th = 1.0;
++    float  vd  = dot(dir, gH3.xyz);
+     [loop] for (int i = 0; i < gL.x; ++i)
+     {
+         float  f   = (i + jit) * gL.y;
+@@ -274,6 +296,21 @@
+         float  inMap = saturate((1.0 - max(d.x, d.y)) * 10.0);
+         float  lit = lerp(1.0, hit, inMap);
+         acc += lit;
++        // The proxy's haze (gH1.w): the light's air goes with the haze's density (its share at the base, so it follows
++        // the layer and thins high up), dimmed by the haze and by the zone's fog in rain in front of the step; the haze
++        // in shadow goes to U. Comfy's own fog stays off.
++        [branch] if (gH1.w > 0.5)
++        {
++            float t   = f * len;
++            float sh  = HazeAt(dir.z * t);
++            float trh = exp(-sh * stepLen);
++            float wh  = sh > 1e-9 ? (1.0 - trh) / sh : stepLen;
++            float tz  = 1.0 - saturate((t * vd - gH2.x) * gH2.y) * gH2.z;
++            sun += lit * gP.z * sh * gH1.y * stepLen * Th * tz;
++            U   += (1.0 - lit) * sh * wh * Th;
++            Th  *= trh;
++            continue;
++        }
+         // The fog in this step: w is the step's length as the fog within it lets through, so a thick step
+         // does not add more light than it can.
+         float  sf  = FogAt(dir * (f * len)) * saturate((reachEnd - f * len) * fadeK);
+@@ -372,6 +409,12 @@
+     // Whatever slipped through, nothing but a plain number in 0..16 leaves here: a NaN fails both tests.
+     // The same for the distance, which is capped where 16-bit floats still hold it.
+     float v     = sun * phase + sunF * phaseF;
++    // cmproxy.dll: green carries U, the haze in shadow, and the world is not dimmed here (the haze pass does that)
++    if (gH1.w > 0.5)
++    {
++        amb = U;
++        T   = 1.0;
++    }
+     v   = (v >= 0.0) ? min(v, 15.9) : 0.0;   // capped, not zeroed: the glow round the sun can pass 16 (2026-10-08)
+     amb = (amb >= 0.0 && amb < 16.0) ? amb : 0.0;
+     T   = (T >= 0.0 && T <= 1.0) ? T : 1.0;
+@@ -602,6 +645,43 @@
+ }
+ )HLSL";
+ 
++    // cmproxy.dll (2026-10-19): the haze in shadow (green of the march, U) brought to full size for the proxy's haze pass
++    // (air_ps.hlsl, s9), the four low-resolution texels round each pixel weighted as the composite weighs them, by how near
++    // each one's distance is to the pixel's.
++    const char* kHazeShadowHlsl = R"HLSL(
++sampler2D sGlow  : register(s0);    // sun (r), the haze in shadow (g), -, distance (a); point sampled
++sampler2D sDepth : register(s1);    // the scene's depth (INTZ), full resolution
++float4 gInv0 : register(c0);        // rows of inverse(camera view-projection)
++float4 gInv1 : register(c1);
++float4 gInv2 : register(c2);
++float4 gInv3 : register(c3);
++float4 gZ    : register(c4);        // the world viewport's MinZ, 1 / (MaxZ - MinZ)
++float4 gT    : register(c5);        // the glow's size, and one texel
++float Tap(float2 base, float2 o, float2 f, float dist, inout float wsum)
++{
++    float4 s  = tex2Dlod(sGlow, float4((base + o + 0.5) * gT.zw, 0, 0));
++    float2 bw = lerp(1.0 - f, f, o);
++    float  w  = bw.x * bw.y / (1e-3 + abs(s.a - dist) / max(dist, 1e-3)) + 1e-6;
++    wsum += w;
++    return s.g * w;
++}
++float4 main(float2 uv : TEXCOORD0) : COLOR
++{
++    float  raw  = tex2Dlod(sDepth, float4(uv, 0, 0)).r;
++    float  d    = min(saturate((raw - gZ.x) * gZ.y), 0.99999);
++    float2 ndc  = float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
++    float4 wp   = ndc.x * gInv0 + ndc.y * gInv1 + d * gInv2 + gInv3;
++    float  dist = min(length(wp.xyz / max(wp.w, 1e-6)), 30000.0);
++    float2 t    = uv * gT.xy - 0.5;
++    float2 base = floor(t);
++    float2 f    = t - base;
++    float  wsum = 0.0;
++    float  sum  = Tap(base, float2(0, 0), f, dist, wsum) + Tap(base, float2(1, 0), f, dist, wsum)
++                + Tap(base, float2(0, 1), f, dist, wsum) + Tap(base, float2(1, 1), f, dist, wsum);
++    return float4(max(sum / wsum, 0.0), 0.0, 0.0, 1.0);
++}
++)HLSL";
++
+     struct Target
+     {
+         IDirect3DTexture9* tex  = nullptr;
+@@ -626,6 +706,22 @@
+     IDirect3DPixelShader9*  g_psTemporal = nullptr;
+     IDirect3DPixelShader9*  g_psComp  = nullptr;
+     IDirect3DPixelShader9*  g_psPlain = nullptr;
++#ifdef CMPROXY_HOST
++    // cmproxy.dll (2026-10-19): the march runs before the proxy's haze pass and the light is laid on after it. VolumeDraw
++    // stops before its composite and keeps what the composite needs; VolumeHostComposite lays the light on. The haze in
++    // shadow goes to full size for the haze pass (g_up, kHazeShadowHlsl).
++    Target                 g_up;
++    IDirect3DPixelShader9* g_psUp = nullptr;
++    unsigned               g_upFrame = ~0u;   // the frame g_up was made in
++    struct HostPending
++    {
++        bool               valid;
++        unsigned           frame;
++        const Target*      src;
++        IDirect3DTexture9* cover;
++        float              kc[48];            // the composite's constants as VolumeDraw would have set them
++    } g_pend = {};
++#endif
+ 
+     // The fog's patches: a tiling 3D noise, made once (the CPU copy is kept, so a new device gets the same).
+     constexpr int kNoise = 64;
+@@ -1051,6 +1147,11 @@
+         g_sceneFailed = false;
+         g_histValid = false;
+         SafeRelease(g_sb);
++#ifdef CMPROXY_HOST
++        ReleaseTarget(g_up);
++        g_upFrame = ~0u;
++        g_pend.valid = false;
++#endif
+     }
+ 
+     OgBlob* Compile(const char* src, const char* name, const char* profile)
+@@ -1123,6 +1224,11 @@
+             g_psTemporal = MakePS(dev, kTemporalHlsl, "volume_temporal", "ps_3_0");
+             g_psComp  = MakePS(dev, kCompositeHlsl, "volume_composite", "ps_3_0");
+             g_psPlain = MakePS(dev, kPlainCompositeHlsl, "volume_plain_composite", "ps_2_0");
++#ifdef CMPROXY_HOST
++            g_psUp    = MakePS(dev, kHazeShadowHlsl, "volume_haze_shadow", "ps_3_0");
++            if (!g_psUp)
++                Log("volume: the haze's shadow shader did not compile: the haze glows toward the sun unshadowed");
++#endif
+             if (g_vsMarch && g_psMarch && g_psBlur && g_psTemporal && g_psComp && g_psPlain)
+                 Log("volume: shaders compiled");
+         }
+@@ -1144,6 +1250,31 @@
+         Log("volume: targets built at %ux%u", tw, th);
+         return true;
+     }
++
++#ifdef CMPROXY_HOST
++    // The haze in shadow at the world's full size: one 16-bit float channel (or four, where the card has no R16F target).
++    bool EnsureUp(IDirect3DDevice9* dev, UINT w, UINT h)
++    {
++        if (g_up.tex && g_up.w == w && g_up.h == h)
++            return true;
++        ReleaseTarget(g_up);
++        HRESULT hr = dev->lpVtbl->CreateTexture(dev, w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_R16F, D3DPOOL_DEFAULT, &g_up.tex, nullptr);
++        if (FAILED(hr))
++            hr = dev->lpVtbl->CreateTexture(dev, w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A16B16G16R16F, D3DPOOL_DEFAULT,
++                                            &g_up.tex, nullptr);
++        if (SUCCEEDED(hr))
++            hr = g_up.tex->lpVtbl->GetSurfaceLevel(g_up.tex, 0, &g_up.surf);
++        if (FAILED(hr))
++        {
++            Log("volume: no %ux%u target for the haze's shadow (hr=0x%08X)", w, h, hr);
++            ReleaseTarget(g_up);
++            return false;
++        }
++        g_up.w = w; g_up.h = h;
++        Log("volume: the haze's shadow at %ux%u", w, h);
++        return true;
++    }
++#endif
+ 
+     // ---------------------------------------------------------------------------------------------
+     // drawing helpers
+@@ -1645,6 +1776,27 @@
+         pc[38] *= sunGain > 0.0f ? lightGain / sunGain : 0.0f;
+         pc[52] *= sunGain > 0.0f ? fogSunGain / sunGain : 0.0f;
+     }
++    {
++        // cmproxy.dll: the proxy's haze as the medium (comfy_bridge.h CfHaze). Nothing is carried into the game's fog (the
++        // haze reaches to the horizon), and the light's air closes with the sky in rain.
++        float hc[16] = {};
++#ifdef CMPROXY_HOST
++        const CfHaze& hz = g_cfHaze;
++        if (hz.on)
++        {
++            pc[42] = pc[43] = 0.0f;
++            const float base0 = hz.layer + hz.thin;
++            const float camZ = camRead ? cam[2] : hz.camZ;
++            const float h[16] = { hz.layer, hz.invHeight, hz.base - camZ, hz.layerFlag,
++                                  hz.thin, base0 > 1e-9f ? 1.0f / base0 : 0.0f, 0.0f, 1.0f,
++                                  hz.zoneStart, hz.zoneInvStretch, hz.zoneMost, 0.0f,
++                                  hz.viewFwd[0], hz.viewFwd[1], hz.viewFwd[2], 0.0f };
++            memcpy(hc, h, sizeof hc);
++        }
++        pc[38] *= hz.through;
++#endif
++        d->SetPixelShaderConstantF(dev, 19, hc, 4);
++    }
+     // The patches: the wind carries them; they rise slowly too, so they change shape as they go. Where the
+     // camera is in the tiling noise is worked out here in doubles, so far from the world's origin the
+     // shader still gets small numbers.
+@@ -1923,6 +2075,96 @@
+         cover = CoverMeasure(dev, kCoverVolume, in, g_cfg.rays.coverTime);
+     }
+ 
++#ifdef CMPROXY_HOST
++    // --- cmproxy.dll: the haze in shadow to full size, the composite kept for after the haze ------------------------
++    if (!v.debug)
++    {
++        g_pend.valid = false;
++        // the light's colour and gain, as the composite below works them out
++        const DWORD hcol = g_cfg.volume.color;
++        float hl[3] = { ((hcol >> 16) & 0xFF) / 255.0f, ((hcol >> 8) & 0xFF) / 255.0f, (hcol & 0xFF) / 255.0f };
++        {
++            float glow[3];
++            const float low = (std::min)((std::max)(1.0f - sunDir[2] / 0.25f, 0.0f), 1.0f);
++            if (low > 0.0f && SkyGlowColour(glow))
++            {
++                const float gm = (std::max)((std::max)(glow[0], glow[1]), (std::max)(glow[2], 1e-3f));
++                for (int i = 0; i < 3; ++i)
++                    hl[i] += (glow[i] / gm - hl[i]) * low;
++            }
++        }
++        float* kc = g_pend.kc;
++        memset(kc, 0, sizeof g_pend.kc);
++        for (int r = 0; r < 4; ++r)
++            for (int c = 0; c < 4; ++c)
++                kc[r * 4 + c] = inv.m[r][c];
++        kc[16] = pc[40]; kc[17] = pc[41];
++        kc[20] = static_cast<float>(src->w); kc[21] = static_cast<float>(src->h);
++        kc[22] = 1.0f / src->w;              kc[23] = 1.0f / src->h;
++        kc[24] = hl[0] * sunGain; kc[25] = hl[1] * sunGain; kc[26] = hl[2] * sunGain; kc[27] = cover ? 1.0f : 0.0f;
++        // c7 (the sky's light on the fog) 0: green is the haze in shadow, not Comfy's fog; c10.w 0, c11 0: no far colour,
++        // no cracks (Comfy's water is not taken)
++        float disc[3];
++        if (SunDirection(disc))
++        {
++            kc[32] = disc[0]; kc[33] = disc[1]; kc[34] = disc[2]; kc[35] = 1.0f;
++        }
++        if (SunSecondDirection(disc))
++        {
++            kc[36] = disc[0]; kc[37] = disc[1]; kc[38] = disc[2]; kc[39] = 1.0f;
++        }
++        g_pend.src = src;
++        g_pend.cover = cover;
++        g_pend.frame = g_frameNo;
++        g_pend.valid = true;
++        // the haze in shadow at full size (air_ps.hlsl reads it on s9)
++        if (g_cfHaze.on && g_psUp && EnsureUp(dev, wd.Width, wd.Height))
++        {
++            d->SetRenderTarget(dev, 0, g_up.surf);
++            d->SetTexture(dev, 0, reinterpret_cast<IDirect3DBaseTexture9*>(src->tex));
++            d->SetTexture(dev, 1, reinterpret_cast<IDirect3DBaseTexture9*>(depth));
++            for (DWORD st = 0; st < 2; ++st)
++            {
++                d->SetSamplerState(dev, st, D3DSAMP_ADDRESSU,  D3DTADDRESS_CLAMP);
++                d->SetSamplerState(dev, st, D3DSAMP_ADDRESSV,  D3DTADDRESS_CLAMP);
++                d->SetSamplerState(dev, st, D3DSAMP_MINFILTER, D3DTEXF_POINT);
++                d->SetSamplerState(dev, st, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
++            }
++            d->SetRenderState(dev, D3DRS_ALPHABLENDENABLE, FALSE);
++            d->SetVertexShader(dev, g_vsMarch);
++            d->SetPixelShader(dev, g_psUp);
++            d->SetPixelShaderConstantF(dev, 0, kc, 6);
++            ClipQuad(dev, g_up.w, g_up.h);
++            d->SetTexture(dev, 1, nullptr);
++            d->SetVertexShader(dev, nullptr);
++            g_upFrame = g_frameNo;
++        }
++        // --- restore, as at the end -------------------------------------------------------------------------------
++        for (int i = 0; i < kTouchedCount; ++i)
++            d->SetRenderState(dev, kTouched[i], saved[i]);
++        d->SetTexture(dev, 0, oldTex0);
++        d->SetTexture(dev, 2, nullptr);
++        d->SetVertexShader(dev, oldVS);
++        d->SetFVF(dev, oldFVF);
++        if (oldDecl)
++            d->SetVertexDeclaration(dev, oldDecl);
++        d->SetRenderTarget(dev, 0, world);
++        d->SetDepthStencilSurface(dev, oldDS);
++        g_sb->lpVtbl->Apply(g_sb);
++        SafeRelease(oldTex0);
++        SafeRelease(oldVS);
++        SafeRelease(oldDecl);
++        SafeRelease(oldDS);
++        world->lpVtbl->Release(world);
++        ++g_st.drawn;
++        if (logThis)
++            Log("volume: marched at %ux%u (%.2f ms CPU to issue), gain %.2f, the haze %s, its shadow %s", g_a.w, g_a.h,
++                1000.0 * (Now() - t0), sunGain, g_cfHaze.on ? "the medium" : "off (the light alone)",
++                g_upFrame == g_frameNo ? "made" : "not made");
++        return true;
++    }
++#endif
++
+     // --- composite onto the world -------------------------------------------------------------------
+     // debug replaces the world with the glow alone, white, to see its shape.
+     const DWORD col = g_cfg.volume.color;
+@@ -2112,13 +2354,126 @@
+     return true;
+ }
+ 
++#ifdef CMPROXY_HOST
++// cmproxy.dll (2026-10-19): the light laid onto the world after the proxy's haze pass, from what VolumeDraw kept this
++// frame (it marched before the haze). The composite as VolumeDraw's: the world plus the light; the green (the haze in
++// shadow) adds nothing here, and the transmittance is 1 (the haze pass dimmed the world).
++bool VolumeHostComposite(IDirect3DDevice9* dev)
++{
++    if (!g_pend.valid || g_pend.frame != g_frameNo || !g_pend.src || !g_psComp || !g_vsMarch || !g_sb)
++        return false;
++    g_pend.valid = false;
++    IDirect3DTexture9* depth = DepthWorldTexture();
++    if (!depth)
++        return false;
++    auto* d = dev->lpVtbl;
++    IDirect3DSurface9* world = nullptr;
++    d->GetRenderTarget(dev, 0, &world);
++    if (!world)
++        return false;
++    D3DSURFACE_DESC wd = {};
++    world->lpVtbl->GetDesc(world, &wd);
++
++    IDirect3DSurface9* oldDS = nullptr;
++    d->GetDepthStencilSurface(dev, &oldDS);
++    g_sb->lpVtbl->Capture(g_sb);
++    DWORD saved[kTouchedCount];
++    for (int i = 0; i < kTouchedCount; ++i)
++        d->GetRenderState(dev, kTouched[i], &saved[i]);
++    IDirect3DBaseTexture9*       oldTex0 = nullptr;
++    IDirect3DVertexShader9*      oldVS   = nullptr;
++    IDirect3DVertexDeclaration9* oldDecl = nullptr;
++    DWORD                        oldFVF  = 0;
++    d->GetTexture(dev, 0, &oldTex0);
++    d->GetVertexShader(dev, &oldVS);
++    d->GetVertexDeclaration(dev, &oldDecl);
++    d->GetFVF(dev, &oldFVF);
++
++    d->SetDepthStencilSurface(dev, nullptr);   // the depth is read, so it cannot be bound
++    d->SetRenderState(dev, D3DRS_ZENABLE,           D3DZB_FALSE);
++    d->SetRenderState(dev, D3DRS_ZWRITEENABLE,      FALSE);
++    d->SetRenderState(dev, D3DRS_ALPHATESTENABLE,   FALSE);
++    d->SetRenderState(dev, D3DRS_CULLMODE,          D3DCULL_NONE);
++    d->SetRenderState(dev, D3DRS_FOGENABLE,         FALSE);
++    d->SetRenderState(dev, D3DRS_STENCILENABLE,     FALSE);
++    d->SetRenderState(dev, D3DRS_SCISSORTESTENABLE, FALSE);
++    d->SetRenderState(dev, D3DRS_SRGBWRITEENABLE,   FALSE);
++    d->SetRenderState(dev, D3DRS_COLORWRITEENABLE,  D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
++    d->SetRenderState(dev, D3DRS_ALPHABLENDENABLE,  TRUE);
++    d->SetRenderState(dev, D3DRS_SRCBLEND,          D3DBLEND_ONE);
++    d->SetRenderState(dev, D3DRS_DESTBLEND,         D3DBLEND_SRCALPHA);
++    d->SetRenderState(dev, D3DRS_BLENDOP,           D3DBLENDOP_ADD);
++    d->SetTexture(dev, 0, reinterpret_cast<IDirect3DBaseTexture9*>(g_pend.src->tex));
++    d->SetTexture(dev, 1, reinterpret_cast<IDirect3DBaseTexture9*>(depth));
++    d->SetTexture(dev, 2, reinterpret_cast<IDirect3DBaseTexture9*>(g_pend.cover));
++    d->SetTexture(dev, 3, nullptr);
++    for (DWORD st = 0; st < 3; ++st)
++    {
++        d->SetSamplerState(dev, st, D3DSAMP_ADDRESSU,  D3DTADDRESS_CLAMP);
++        d->SetSamplerState(dev, st, D3DSAMP_ADDRESSV,  D3DTADDRESS_CLAMP);
++        d->SetSamplerState(dev, st, D3DSAMP_MINFILTER, D3DTEXF_POINT);
++        d->SetSamplerState(dev, st, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
++        d->SetSamplerState(dev, st, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
++        d->SetSamplerState(dev, st, D3DSAMP_SRGBTEXTURE, 0);
++    }
++    d->SetVertexShader(dev, g_vsMarch);
++    d->SetPixelShader(dev, g_psComp);
++    d->SetPixelShaderConstantF(dev, 0, g_pend.kc, 12);
++    ClipQuad(dev, wd.Width, wd.Height);
++    d->SetTexture(dev, 1, nullptr);
++    d->SetTexture(dev, 2, nullptr);
++
++    for (int i = 0; i < kTouchedCount; ++i)
++        d->SetRenderState(dev, kTouched[i], saved[i]);
++    d->SetTexture(dev, 0, oldTex0);
++    d->SetVertexShader(dev, oldVS);
++    d->SetFVF(dev, oldFVF);
++    if (oldDecl)
++        d->SetVertexDeclaration(dev, oldDecl);
++    d->SetRenderTarget(dev, 0, world);
++    d->SetDepthStencilSurface(dev, oldDS);
++    g_sb->lpVtbl->Apply(g_sb);
++    SafeRelease(oldTex0);
++    SafeRelease(oldVS);
++    SafeRelease(oldDecl);
++    SafeRelease(oldDS);
++    world->lpVtbl->Release(world);
++    return true;
++}
++
++IDirect3DTexture9* VolumeHazeShadow()
++{
++    return g_upFrame == g_frameNo && g_up.tex ? g_up.tex : nullptr;
++}
++#endif
++
+ float FogDensityNow()
+ {
++#ifdef CMPROXY_HOST
++    // cmproxy.dll: the lamps' glow in the proxy's haze (comfy_bridge.h CfHaze): its density at the base, and
++    // FogThicknessAt how many times that it holds at a point - their product is the haze's density there
++    if (g_cfHaze.on)
++        return VolumeActive() ? g_cfHaze.layer + g_cfHaze.thin : 0.0f;
++#endif
+     return FogOn() && VolumeActive() ? g_cfg.fog.density * g_fogMorning : 0.0f;
+ }
+ 
+ float FogThicknessAt(const float rel[3])
+ {
++#ifdef CMPROXY_HOST
++    if (g_cfHaze.on)
++    {
++        const float base0 = g_cfHaze.layer + g_cfHaze.thin;
++        if (base0 <= 1e-9f)
++            return 0.0f;
++        const float h = rel[2] + g_cfHaze.camZ - g_cfHaze.base;   // over the haze's base (rel is camera-relative)
++        const float hy = h * g_cfHaze.invHeight;
++        const float layer = g_cfHaze.layerFlag > 0.5f ? (h <= 0.0f ? 1.0f : expf(-(hy < 30.0f ? hy : 30.0f)))
++                                                      : expf((std::min)((std::max)(-hy, -30.0f), 6.0f));
++        const float thin = expf((std::min)((std::max)(-h / 600.0f, -3.0f), 3.0f));
++        return (g_cfHaze.layer * layer + g_cfHaze.thin * thin) / base0;
++    }
++#endif
+     const FogSettings& fs = g_cfg.fog;
+     if (!FogOn() || !g_fogCamOk)
+         return 0.0f;
+@@ -2238,4 +2593,7 @@
+     ShaderPrecompile("volume_temporal", kTemporalHlsl, "ps_3_0");
+     ShaderPrecompile("volume_composite", kCompositeHlsl, "ps_3_0");
+     ShaderPrecompile("volume_plain_composite", kPlainCompositeHlsl, "ps_2_0");
+-}
++#ifdef CMPROXY_HOST
++    ShaderPrecompile("volume_haze_shadow", kHazeShadowHlsl, "ps_3_0");
++#endif
++}
+--- comfyatmosphere/src/volume.h
++++ cmproxy/comfy/volume.h
+@@ -1,3 +1,4 @@
++// Modified 2026-10-19 for cmproxy.dll (WoW Vanilla Remastered, SoloShell): VolumeHostComposite, VolumeHazeShadow.
+ // Volumetric light: the fog glowing where the sun reaches it. See volume.cpp.
+ #pragma once
+ 
+@@ -19,3 +20,9 @@
+ float FogDensityNow();
+ float FogThicknessAt(const float rel[3]);
+ void VolumeStatsText(std::string& out);   // the on-screen stats (/atmos stats): the fog's figures, as name=value;
++#ifdef CMPROXY_HOST
++// cmproxy.dll (2026-10-19): VolumeDraw marches before the proxy's haze pass and stops before its composite;
++// VolumeHostComposite lays the light on after the haze. VolumeHazeShadow: this frame's haze in shadow at full size.
++bool VolumeHostComposite(IDirect3DDevice9* dev);
++IDirect3DTexture9* VolumeHazeShadow();
++#endif

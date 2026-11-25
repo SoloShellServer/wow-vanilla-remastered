@@ -1,0 +1,83 @@
+<Bindings>
+	<Binding name="WVR_WINDOW" header="WOWVANILLAREMASTERED">
+		WoWVanillaRemastered_ToggleWindow();
+	</Binding>
+	<Binding name="WVR_ALL">
+		WoWVanillaRemastered_AllEffects();
+	</Binding>
+	<Binding name="WVR_WATER">
+		WoWVanillaRemastered_Toggle("wvrWater");
+	</Binding>
+	<Binding name="WVR_WATERSPECTRUM">
+		WoWVanillaRemastered_Toggle("wvrWaterSpectrum");
+	</Binding>
+	<Binding name="WVR_FARLAND">
+		WoWVanillaRemastered_Toggle("wvrFarLand");
+	</Binding>
+	<Binding name="WVR_FARSEA">
+		WoWVanillaRemastered_Toggle("wvrFarSea");
+	</Binding>
+	<Binding name="WVR_FARGROUNDCOLOUR">
+		WoWVanillaRemastered_Toggle("wvrFarGroundColour");
+	</Binding>
+	<Binding name="WVR_REALTERRAIN">
+		WoWVanillaRemastered_Toggle("wvrRealTerrain");
+	</Binding>
+	<Binding name="WVR_OBJECTSFAR">
+		WoWVanillaRemastered_Toggle("wvrObjectsFar");
+	</Binding>
+	<Binding name="WVR_IMPOSTORS">
+		WoWVanillaRemastered_Toggle("wvrImpostors");
+	</Binding>
+	<Binding name="WVR_IMPOSTORSHORTFADE">
+		WoWVanillaRemastered_Toggle("wvrImpostorShortFade");
+	</Binding>
+	<Binding name="WVR_GRASS">
+		WoWVanillaRemastered_Toggle("wvrGrass");
+	</Binding>
+	<Binding name="WVR_HAZE">
+		WoWVanillaRemastered_Toggle("wvrHaze");
+	</Binding>
+	<Binding name="WVR_SKYDOME">
+		WoWVanillaRemastered_Toggle("wvrSkyDome");
+	</Binding>
+	<Binding name="WVR_CLOUDS">
+		WoWVanillaRemastered_Toggle("wvrClouds");
+	</Binding>
+	<Binding name="WVR_CLOUDSHADOWS">
+		WoWVanillaRemastered_Toggle("wvrCloudShadows");
+	</Binding>
+	<Binding name="WVR_STARS">
+		WoWVanillaRemastered_Toggle("wvrStars");
+	</Binding>
+	<Binding name="WVR_SUNRAYS">
+		WoWVanillaRemastered_Toggle("wvrSunRays");
+	</Binding>
+	<Binding name="WVR_VOLUMETRICLIGHT">
+		WoWVanillaRemastered_Toggle("wvrVolumetricLight");
+	</Binding>
+	<Binding name="WVR_LAMPS">
+		WoWVanillaRemastered_Toggle("wvrLamps");
+	</Binding>
+	<Binding name="WVR_DARKNIGHTS">
+		WoWVanillaRemastered_Toggle("wvrDarkNights");
+	</Binding>
+	<Binding name="WVR_SUNSHADOWS">
+		WoWVanillaRemastered_Toggle("wvrSunShadows");
+	</Binding>
+	<Binding name="WVR_SHADOWSFIGURESONLY">
+		WoWVanillaRemastered_Toggle("wvrShadowsFiguresOnly");
+	</Binding>
+	<Binding name="WVR_AO">
+		WoWVanillaRemastered_Toggle("wvrAO");
+	</Binding>
+	<Binding name="WVR_GRADE">
+		WoWVanillaRemastered_Toggle("wvrGrade");
+	</Binding>
+	<Binding name="WVR_SHARPEN">
+		WoWVanillaRemastered_Toggle("wvrSharpen");
+	</Binding>
+	<Binding name="WVR_BLOOM">
+		WoWVanillaRemastered_Toggle("wvrBloom");
+	</Binding>
+</Bindings>

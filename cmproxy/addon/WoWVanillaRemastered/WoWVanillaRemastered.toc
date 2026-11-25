@@ -1,0 +1,7 @@
+## Interface: 11200
+## Title: WoW Vanilla Remastered
+## Notes: Settings of the WoW Vanilla Remastered graphics mod: /wvr, Video Options > Remastered, Key Bindings. Written here by cmproxy.dll; without it, it does nothing.
+## Author: SoloShell
+## SavedVariables: WoWVanillaRemasteredDB
+
+WoWVanillaRemastered.lua

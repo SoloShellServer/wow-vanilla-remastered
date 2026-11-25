@@ -1,0 +1,5 @@
+// The WoWVanillaRemastered addon inside cmproxy.dll (cm-369): cmproxy.cpp AddonInstall writes these files into
+// <game>\Interface\AddOns\WoWVanillaRemastered\ at load.
+WVR_TOC      RCDATA "addon\\WoWVanillaRemastered\\WoWVanillaRemastered.toc"
+WVR_LUA      RCDATA "addon\\WoWVanillaRemastered\\WoWVanillaRemastered.lua"
+WVR_BINDINGS RCDATA "addon\\WoWVanillaRemastered\\Bindings.xml"

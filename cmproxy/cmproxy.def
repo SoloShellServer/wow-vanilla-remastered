@@ -1,0 +1,4 @@
+LIBRARY cmproxy
+EXPORTS
+	Direct3DCreate9 = CM_Direct3DCreate9
+	Load = CM_Load
