@@ -33,6 +33,8 @@ Contents
                                                   are compiled when the game starts, with Windows' d3dcompiler_47)
 - tools\proxy.py, tools\cmdir.py                  compile the shaders (fxc) and put the files together as the
                                                   launcher carries them (bundle / publish)
+- tools\bls.py                                    reads, disassembles and rebuilds the client's shader containers
+                                                  (.bls); proxy.py imports it
 
 Building (Windows, Visual Studio 2022 with C++, Windows 10 SDK)
 1. Run cmproxy\build.bat: cmproxy\out\cmproxy.dll (32-bit, the client is x86), with the addon inside it.
